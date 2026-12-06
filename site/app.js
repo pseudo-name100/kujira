@@ -539,7 +539,18 @@
     $("stake").disabled = bal === 0n;
     $("withdraw").disabled = mine === 0n;
     $("claim-rewards").disabled = earned === 0n;
+    $("max").textContent = "Max stake";
     $("max").onclick = () => ($("amount").value = ethers.formatEther(bal));
+    let maxWithdraw = $("max-withdraw");
+    if (!maxWithdraw) {
+      maxWithdraw = document.createElement("button");
+      maxWithdraw.id = "max-withdraw";
+      maxWithdraw.className = "btn";
+      maxWithdraw.textContent = "Max withdraw";
+      $("withdraw").before(maxWithdraw);
+    }
+    maxWithdraw.disabled = mine === 0n;
+    maxWithdraw.onclick = () => ($("amount").value = ethers.formatEther(mine));
     renderRank(num(bal + mine));
   }
 
@@ -798,6 +809,7 @@
     const v = amountInput();
     if (!v || !signer) return;
     const token = new ethers.Contract(data.contracts.KujiraToken, TOKEN_ABI, signer);
+    if (v > await token.balanceOf(account)) return notice("Amount exceeds your wallet balance. Use Max stake.", "err");
     if ((await token.allowance(account, data.contracts.KujiraPod)) < v) {
       if (!(await send("Approve", () => token.approve(data.contracts.KujiraPod, v)))) return;
     }
@@ -808,7 +820,8 @@
     const v = amountInput();
     if (!v || !signer) return;
     const pod = new ethers.Contract(data.contracts.KujiraPod, POD_ABI, signer);
-    send("Withdraw", () => pod.withdraw(v));
+    if (v > await pod.balanceOf(account)) return notice("Amount exceeds your staked balance. Use Max withdraw.", "err");
+    await send("Withdraw", () => pod.withdraw(v));
   };
   $("poke").onclick = () => {
     if (!signer) return;
