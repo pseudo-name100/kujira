@@ -232,16 +232,20 @@
   };
 
   async function walletProvider({ silent = false } = {}) {
+    // Use the injected wallet directly when no Privy session is remembered.
+    if (window.ethereum && !remembered()) return window.ethereum;
     const p = await loadPrivy();
     if (p) {
-      // If Privy can't start (blocked, offline, bad App ID), fall back to the browser wallet
-      // rather than leaving the button doing nothing.
       const ready = await Promise.race([p.whenReady().then(() => true), new Promise((r) => setTimeout(() => r(false), 12000))]);
       if (ready) {
         const session = await p.connect({ silent });
-        if (session) remember(true);
-        return session?.provider || null;
+        if (session) {
+          remember(true);
+          return session.provider;
+        }
+        return null;
       }
+      if (remembered()) throw new Error("Login service did not respond. Please reload and retry.");
       if (!silent) notice("Login service didn't respond; using your browser wallet instead.");
     }
     return window.ethereum || null;
@@ -288,7 +292,8 @@
       return;
     }
     try {
-      const [addr] = await eth.request({ method: "eth_requestAccounts" });
+      const [addr] = await eth.request({ method: silent ? "eth_accounts" : "eth_requestAccounts" });
+      if (!addr) { if (silent) return; throw new Error("No account was authorized."); }
       if (launched()) {
         await ensureChain(eth);
         signer = await new ethers.BrowserProvider(eth).getSigner();
