@@ -262,7 +262,14 @@
     const btn = $("connect");
     const label = btn.textContent;
     if (!account) btn.textContent = "Connecting…";
-    connecting = connectNow(opts).finally(() => {
+    connecting = (async () => {
+      let timer;
+      try {
+        await Promise.race([siteReady, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Site initialization timed out. Reload and retry.")), 10000); })]);
+        await connectNow(opts);
+      } catch (e) { notice(`Could not connect: ${errText(e)}`, "err"); }
+      finally { clearTimeout(timer); }
+    })().finally(() => {
       connecting = null;
       if (!account) btn.textContent = label === "Connecting…" ? "Connect" : label;
     });
@@ -752,7 +759,7 @@
   }
 
   $("connect").onclick = async () => {
-    try { await siteReady; await connect(); } catch (e) { notice(`Couldn\'t connect: ${errText(e)}`, "err"); }
+    await connect();
   };
 
   // ------------------------------------------------------------------ Drop sign-up (X)
