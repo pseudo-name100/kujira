@@ -848,7 +848,7 @@
     const pod = new ethers.Contract(data.contracts.KujiraPod, POD_ABI, signer);
     await send("Stake", () => pod.stake(v));
   };
-  $("withdraw").onclick = () => {
+  $("withdraw").onclick = async () => {
     const v = amountInput();
     if (!v || !signer) return;
     const pod = new ethers.Contract(data.contracts.KujiraPod, POD_ABI, signer);
