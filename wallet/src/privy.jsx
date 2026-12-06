@@ -10,7 +10,7 @@
 //   disconnect()
 import React, { useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { PrivyProvider, usePrivy, useWallets, useLogin } from "@privy-io/react-auth";
+import { PrivyProvider, usePrivy, useWallets, useLogin, useConnectWallet } from "@privy-io/react-auth";
 import { ink, inkSepolia } from "viem/chains";
 
 const CHAINS = { [ink.id]: ink, [inkSepolia.id]: inkSepolia };
@@ -39,9 +39,10 @@ function Bridge() {
   const { ready, authenticated, logout, user, linkTwitter } = usePrivy();
   const { wallets, ready: walletsReady } = useWallets();
   const { login } = useLogin({ onError: (err) => loginFailed?.(err) });
+  const { connectWallet } = useConnectWallet({ onError: (err) => loginFailed?.(err) });
   useEffect(() => {
-    update({ ready: ready && walletsReady, authenticated, wallets, user, login, logout, linkTwitter });
-  }, [ready, walletsReady, authenticated, wallets, user, login, logout, linkTwitter]);
+    update({ ready, walletsReady, authenticated, wallets, user, login, logout, linkTwitter, connectWallet });
+  }, [ready, walletsReady, authenticated, wallets, user, login, logout, linkTwitter, connectWallet]);
   return null;
 }
 
@@ -56,30 +57,24 @@ async function connect({ silent = false } = {}) {
   await waitFor(() => state.ready);
   if (!state.authenticated || state.wallets.length === 0) {
     if (silent) return null;
-    if (!state.authenticated) {
-      let timer;
-      const failed = new Promise((_, reject) => {
-        loginFailed = (err) => reject(new Error(err === "exited_auth_flow" ? "Cancelled." : String(err)));
-        timer = setTimeout(() => reject(new Error("Login timed out. Please retry.")), 120000);
-      });
-      try {
+    let timer;
+    const failed = new Promise((_, reject) => {
+      loginFailed = (err) => reject(new Error(err === "exited_auth_flow" ? "Cancelled." : String(err)));
+      timer = setTimeout(() => reject(new Error("Wallet connection timed out. Please retry.")), 90000);
+    });
+    try {
+      if (!state.authenticated) {
         state.login();
         await Promise.race([waitFor(() => state.authenticated), failed]);
-      } finally {
-        clearTimeout(timer);
-        loginFailed = null;
+      } else {
+        // An authenticated session without a connected wallet must open the picker,
+        // not wait indefinitely for a wallet that has never been requested.
+        state.connectWallet();
       }
-    }
-    let timer;
-    try {
-      await Promise.race([
-        waitFor(() => state.wallets.length > 0),
-        new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Wallet initialization timed out. Please reconnect.")), 30000);
-        }),
-      ]);
+      await Promise.race([waitFor(() => state.wallets.length > 0), failed]);
     } finally {
       clearTimeout(timer);
+      loginFailed = null;
     }
   }
   const wallet = pickWallet(state.wallets);
