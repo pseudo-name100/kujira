@@ -205,6 +205,18 @@
   <script src="ethers.umd.min.js"></script>
   <script src="song.js"></script>
   <script src="dive.js"></script>
-  <script src="app.js"></script>
+  <script>
+    window.addEventListener("error", function(e) {
+      window.kujiraStartupError = e.message || "Script failed to load";
+    });
+    document.getElementById("connect").addEventListener("click", function() {
+      if (typeof this.onclick !== "function") {
+        this.textContent = "Retry connection";
+        var n = document.getElementById("notice");
+        if (n) { n.hidden = false; n.textContent = "Wallet initialization failed: " + (window.kujiraStartupError || "app script not initialized"); }
+      }
+    });
+  </script>
+  <script src="app.js?v=20261206-3" onerror="window.kujiraStartupError='Wallet script failed to load'"></script>
 </body>
 </html>
