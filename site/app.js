@@ -214,7 +214,7 @@
           });
           return window.KujiraPrivy;
         })
-        .catch(() => null); // fall back to the browser wallet
+        .catch((err) => { console.error("Wallet login bundle failed", err); privy = null; return null; });
     }
     return privy;
   }
@@ -232,8 +232,8 @@
   };
 
   async function walletProvider({ silent = false } = {}) {
-    // Use the injected wallet directly when no Privy session is remembered.
-    if (window.ethereum && !remembered()) return window.ethereum;
+    // Keep the wallet picker available on explicit clicks, even with an injected wallet.
+    if (silent && window.ethereum && !remembered()) return window.ethereum;
     const p = await loadPrivy();
     if (p) {
       const ready = await Promise.race([p.whenReady().then(() => true), new Promise((r) => setTimeout(() => r(false), 12000))]);
@@ -248,6 +248,7 @@
       if (remembered()) throw new Error("Login service did not respond. Please reload and retry.");
       if (!silent) notice("Login service didn't respond; using your browser wallet instead.");
     }
+    if (!window.ethereum && site.config?.privyAppId && !silent) throw new Error("Wallet login could not load. Reload the page or open it in your wallet browser.");
     return window.ethereum || null;
   }
 
@@ -734,7 +735,9 @@
     }
   }
 
-  $("connect").onclick = () => connect();
+  $("connect").onclick = async () => {
+    try { await siteReady; await connect(); } catch (e) { notice(`Couldn\'t connect: ${errText(e)}`, "err"); }
+  };
 
   // ------------------------------------------------------------------ Drop sign-up (X)
 
@@ -815,8 +818,9 @@
     send("Claim rewards", () => pod.claim());
   };
 
-  loadSite()
-    .then(loadData)
+  const siteReady = loadSite().then(loadData);
+  siteReady.then(() => { if (site.config?.privyAppId) loadPrivy(); }).catch(() => {});
+  siteReady
     .then(async () => {
       await refresh();
       setupJoin().catch(() => {});
