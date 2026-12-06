@@ -235,8 +235,7 @@
     // Zerion's mobile dapp browser already provides an EIP-1193 wallet.
     // Do not route it through Privy or WalletConnect.
     const injected = window.zerion?.ethereum || window.ethereum?.providers?.find((p) => p.isZerion) || window.ethereum;
-    if (injected?.request && (injected.isZerion || window.zerion?.ethereum || /zerion/i.test(navigator.userAgent))) return injected;
-    if (silent && injected && !remembered()) return injected;
+    if (injected?.request && (!remembered() || injected.isZerion || window.zerion?.ethereum || /zerion/i.test(navigator.userAgent))) return injected;
     const p = await loadPrivy();
     if (p) {
       const ready = await Promise.race([p.whenReady().then(() => true), new Promise((r) => setTimeout(() => r(false), 12000))]);
@@ -273,8 +272,11 @@
   async function connectNow({ silent = false } = {}) {
     if (account && !silent) {
       if (confirm("Disconnect this wallet?")) {
+        const wasPrivy = remembered();
         remember(false);
-        (await loadPrivy())?.disconnect();
+        if (wasPrivy) {
+          try { await Promise.race([Promise.resolve(window.KujiraPrivy?.disconnect()), new Promise((r) => setTimeout(r, 2000))]); } catch {}
+        }
         location.reload();
       }
       return;
