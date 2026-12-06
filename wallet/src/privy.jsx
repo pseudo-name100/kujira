@@ -56,15 +56,33 @@ async function connect({ silent = false } = {}) {
   await waitFor(() => state.ready);
   if (!state.authenticated || state.wallets.length === 0) {
     if (silent) return null;
-    const failed = new Promise((_, reject) => {
-      loginFailed = (err) => reject(new Error(err === "exited_auth_flow" ? "Cancelled." : String(err)));
-    });
-    state.login();
-    await Promise.race([waitFor(() => state.authenticated && state.wallets.length > 0), failed]);
-    loginFailed = null;
+    if (!state.authenticated) {
+      let timer;
+      const failed = new Promise((_, reject) => {
+        loginFailed = (err) => reject(new Error(err === "exited_auth_flow" ? "Cancelled." : String(err)));
+        timer = setTimeout(() => reject(new Error("Login timed out. Please retry.")), 120000);
+      });
+      try {
+        state.login();
+        await Promise.race([waitFor(() => state.authenticated), failed]);
+      } finally {
+        clearTimeout(timer);
+        loginFailed = null;
+      }
+    }
+    let timer;
+    try {
+      await Promise.race([
+        waitFor(() => state.wallets.length > 0),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Wallet initialization timed out. Please reconnect.")), 30000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
   const wallet = pickWallet(state.wallets);
-  await wallet.switchChain(chain.id).catch(() => {});
   return { provider: await wallet.getEthereumProvider(), address: wallet.address };
 }
 
