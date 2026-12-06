@@ -256,6 +256,7 @@
 
   // One connection attempt at a time: a second tap, or the silent reconnect on page load,
   // joins the attempt in flight instead of starting another.
+  let activeProvider, detachWallet;
   let connecting = null;
   function connect(opts = {}) {
     if (connecting) return connecting;
@@ -271,7 +272,7 @@
       finally { clearTimeout(timer); }
     })().finally(() => {
       connecting = null;
-      if (!account) btn.textContent = label === "Connecting…" ? "Connect" : label;
+      if (!account) btn.textContent = "Connect";
     });
     return connecting;
   }
@@ -284,7 +285,21 @@
         if (wasPrivy) {
           try { await Promise.race([Promise.resolve(window.KujiraPrivy?.disconnect()), new Promise((r) => setTimeout(r, 2000))]); } catch {}
         }
-        location.reload();
+        detachWallet?.();
+        detachWallet = null;
+        activeProvider = null;
+        account = undefined;
+        signer = undefined;
+        $("connect").classList.remove("addr");
+        $("connect").textContent = "Connect";
+        for (const id of ["pod-mine", "pod-earned", "pod-boost", "wallet-bal"]) $(id).textContent = "–";
+        for (const id of ["stake", "withdraw", "claim-rewards", "max", "max-withdraw"]) if ($(id)) $(id).disabled = true;
+        $("poke").hidden = true;
+        $("boost-note").hidden = true;
+        $("check-addr").value = "";
+        $("check-result").textContent = "";
+        notice("");
+        refresh();
       }
       return;
     }
@@ -305,11 +320,13 @@
       return;
     }
     try {
-      const [addr] = await eth.request({ method: silent ? "eth_accounts" : "eth_requestAccounts" });
+      let accounts = await eth.request({ method: "eth_accounts" });
+      if (!accounts?.length && !silent) accounts = await eth.request({ method: "eth_requestAccounts" });
+      const [addr] = accounts || [];
       if (!addr) { if (silent) return; throw new Error("No account was authorized."); }
       if (launched()) {
         await ensureChain(eth);
-        signer = await new ethers.BrowserProvider(eth).getSigner();
+        signer = await new ethers.BrowserProvider(eth).getSigner(addr);
         account = await signer.getAddress();
       } else {
         account = ethers.getAddress(addr); // before launch: just read the address
@@ -317,17 +334,22 @@
       $("connect").textContent = short(account);
       $("connect").classList.add("addr");
       // Wallets often repeat these events while connecting; reload only on a real change.
-      eth.on?.("accountsChanged", (accts) => {
+      activeProvider = eth;
+      const onAccounts = (accts) => {
+        if (activeProvider !== eth || !account) return;
         const next = accts?.[0];
         if (!next || next.toLowerCase() !== account.toLowerCase()) location.reload();
-      });
-      eth.on?.("chainChanged", (id) => {
-        if (launched() && Number(id) !== data.chainId) location.reload();
-      });
+      };
+      const onChain = (id) => {
+        if (activeProvider === eth && account && launched() && Number(id) !== data.chainId) location.reload();
+      };
+      eth.on?.("accountsChanged", onAccounts);
+      eth.on?.("chainChanged", onChain);
+      detachWallet = () => { eth.removeListener?.("accountsChanged", onAccounts); eth.removeListener?.("chainChanged", onChain); };
       if (!$("check-addr").value) $("check-addr").value = account;
       notice("");
       checkWallet(account);
-      await refresh();
+      refresh();
     } catch (e) {
       notice(`Couldn't connect: ${errText(e)}`, "err");
     }
@@ -545,6 +567,7 @@
           : `Next +0.25× in ${days} ${days === 1 ? "day" : "days"}. Withdrawing restarts the clock.`;
     }
     $("wallet-bal").textContent = fmt(bal);
+    $("max").disabled = false;
     $("stake").disabled = bal === 0n;
     $("withdraw").disabled = mine === 0n;
     $("claim-rewards").disabled = earned === 0n;
