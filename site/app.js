@@ -232,8 +232,11 @@
   };
 
   async function walletProvider({ silent = false } = {}) {
-    // Keep the wallet picker available on explicit clicks, even with an injected wallet.
-    if (silent && window.ethereum && !remembered()) return window.ethereum;
+    // Zerion's mobile dapp browser already provides an EIP-1193 wallet.
+    // Do not route it through Privy or WalletConnect.
+    const injected = window.zerion?.ethereum || window.ethereum?.providers?.find((p) => p.isZerion) || window.ethereum;
+    if (injected?.request && (injected.isZerion || window.zerion?.ethereum || /zerion/i.test(navigator.userAgent))) return injected;
+    if (silent && injected && !remembered()) return injected;
     const p = await loadPrivy();
     if (p) {
       const ready = await Promise.race([p.whenReady().then(() => true), new Promise((r) => setTimeout(() => r(false), 12000))]);
